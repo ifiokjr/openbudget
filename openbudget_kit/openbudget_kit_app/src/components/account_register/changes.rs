@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use leptoskit::prelude::*;
+use leptoskit::reactive::ArcRwSignal;
 use openbudget_serverpod_client::TransactionInput;
 use openbudget_serverpod_client::TransactionView;
-use reactive_graph::signal::ArcRwSignal;
 
 use super::entry::Draft;
 use super::table::Ledger;
@@ -234,6 +234,7 @@ impl Ledger {
 	}
 
 	/// Whether [`Self::undo`] has something to undo now, for the Edit menu.
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 	pub(super) fn can_undo(&self) -> bool {
 		!self.busy()
 			&& self.ctx.memory.with(|state| {
@@ -566,7 +567,7 @@ impl Ledger {
 async fn wait_for_network(waiting: impl FnOnce()) -> bool {
 	use std::cell::RefCell;
 
-	use leptos::leptos_dom::helpers::window_event_listener_untyped;
+	use crate::navigation::WindowListener;
 
 	let Some(window) = web_sys::window() else {
 		return false;
@@ -578,7 +579,7 @@ async fn wait_for_network(waiting: impl FnOnce()) -> bool {
 	waiting();
 	let (send, receive) = futures::channel::oneshot::channel();
 	let send = RefCell::new(Some(send));
-	let listener = window_event_listener_untyped("online", move |_| {
+	let listener = WindowListener::new("online", move |_| {
 		if let Some(send) = send.take() {
 			let _ = send.send(());
 		}

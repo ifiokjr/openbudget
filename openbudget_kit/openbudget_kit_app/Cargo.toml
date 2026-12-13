@@ -9,12 +9,22 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 default = []
-web = ["leptoskit/web", "leptoskit_router/web", "dep:leptos", "dep:wasm-bindgen", "dep:js-sys", "dep:web-sys"]
+web = [
+  "leptoskit/web",
+  "leptoskit_router/web",
+  "openbudget-serverpod-client/browser",
+  "openbudget-reader-client/browser",
+  "dep:wasm-bindgen",
+  "dep:wasm-bindgen-futures",
+  "dep:js-sys",
+  "dep:web-sys",
+]
 native = [
   "leptoskit/guest",
   "leptoskit/query",
   "openbudget-serverpod-client/leptoskit-guest",
   "openbudget-reader-client/leptoskit-guest",
+  "dep:jiff",
   "dep:leptoskit_plugin_linking",
   "dep:leptoskit_plugin_web_browser",
   "leptoskit_plugin_document_picker/guest",
@@ -28,89 +38,82 @@ macos = ["native", "leptoskit/macos"]
 windows = ["native", "leptoskit/windows"]
 linux = ["native", "leptoskit/linux"]
 tui = ["native", "leptoskit/tui"]
-csr = ["web", "leptos/csr"]
+csr = ["web", "leptoskit/csr"]
 extension = ["csr", "leptoskit/extension"]
-hydrate = ["web", "leptos/hydrate"]
-ssr = ["web", "leptos/ssr", "leptoskit_router/ssr", "leptoskit/server", "leptos/nonce", "dep:url"]
+hydrate = ["web", "leptoskit/hydrate"]
+ssr = ["web", "leptoskit/ssr", "leptoskit/server", "leptoskit_router/ssr", "dep:url"]
 # The DevTools agents; `leptoskit dev` turns this on, `leptoskit build` never does.
 devtools = ["leptoskit/devtools"]
 
 [dependencies]
-base64 = "0.22"
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 futures = "0.3"
 markdown = "1"
 openbudget-agent-views = { path = "../crates/agent-views" }
-reactive_graph = "0.3.0-rc1"
 serde_json = "1"
-sha2 = "0.10"
-sha3 = "0.10"
+sha2 = { version = "0.10", default-features = false }
+sha3 = { version = "0.10", default-features = false }
 thiserror = "2"
-uuid = "1"
+uuid = { version = "1", default-features = false }
 
-chrono = { version = "0.4", default-features = false, features = ["std", "clock", "wasmbind"] }
-jiff = { version = "0.2.46", default-features = false, features = ["tzdb-bundle-always"] }
-leptoskit_l10n = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 openbudget-intake = { path = "../crates/intake" }
 openbudget-money = { path = "../crates/money" }
-openbudget-reader-client = { path = "../crates/reader-client" }
+openbudget-reader-client = { path = "../crates/reader-client", default-features = false }
 openbudget-scan = { path = "../crates/scan" }
-openbudget-serverpod-client = { path = "../crates/serverpod-client" }
+openbudget-serverpod-client = { path = "../crates/serverpod-client", default-features = false }
 openbudget_messages = { path = "../crates/messages" }
 
-leptos = { version = "0.9.0-rc0", default-features = false, optional = true }
-leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", default-features = false, features = ["svg"] }
+leptoskit = { workspace = true }
 leptoskit_plugin_gemma = { path = "../crates/gemma" }
-leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", default-features = false }
-leptoskit_skribble = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", version = "0.4.0" }
+leptoskit_router = { workspace = true }
+leptoskit_skribble = { workspace = true }
 url = { version = "2", optional = true }
 # The embedded wasm-bindgen CLI accepts exactly its matching library version.
 wasm-bindgen = { version = "=0.2.129", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen-futures = "0.4"
+jiff = { version = "0.2.46", default-features = false, features = ["tzdb-bundle-always"], optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
 js-sys = { version = "0.3", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+jiff = { version = "0.2.46", default-features = false, features = ["tzdb-bundle-always"] }
 tokio = { version = "1", features = ["rt"] }
 
 [build-dependencies]
-leptoskit_build = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", default-features = false }
+leptoskit_build = { workspace = true }
 
 [dev-dependencies]
-leptoskit_bridge = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c" }
-leptoskit_testing = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c" }
+leptoskit_bridge = { workspace = true }
+leptoskit_testing = { workspace = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_bridge]
-git = "https://github.com/leptoskit/leptoskit"
-rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c"
+workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_document_picker]
-git = "https://github.com/leptoskit/leptoskit"
-rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c"
+workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_secure_store]
+workspace = true
 optional = true
-git = "https://github.com/leptoskit/leptoskit"
-rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c"
 features = ["guest"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_store]
+workspace = true
 optional = true
-git = "https://github.com/leptoskit/leptoskit"
-rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c"
 features = ["guest"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_linking]
+workspace = true
 optional = true
-git = "https://github.com/leptoskit/leptoskit"
-rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c"
 features = ["guest"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_web_browser]
+workspace = true
 optional = true
-git = "https://github.com/leptoskit/leptoskit"
-rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c"
 features = ["guest"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.web-sys]

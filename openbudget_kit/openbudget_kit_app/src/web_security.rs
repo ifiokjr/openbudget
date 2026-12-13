@@ -1,14 +1,15 @@
 //! Per-response browser policy for the SSR shell.
 
-use leptos::prelude::use_context;
+use leptoskit::reactive::use_context;
+use leptoskit::server::ResponseOptions;
 use leptoskit::server::axum::http::HeaderValue;
 use leptoskit::server::axum::http::header::CONTENT_SECURITY_POLICY;
 
 pub(super) fn install() {
-	let Some(response) = use_context::<leptoskit::server::leptos_axum::ResponseOptions>() else {
+	let Some(response) = use_context::<ResponseOptions>() else {
 		return;
 	};
-	let nonce = leptos::nonce::use_nonce();
+	let nonce = use_context::<crate::CspNonce>().map(|nonce| nonce.0);
 	let policy = content_security_policy(
 		&crate::services::configured_serverpod_api_url(),
 		nonce.as_deref(),

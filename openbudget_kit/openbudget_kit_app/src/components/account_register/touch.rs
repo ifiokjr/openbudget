@@ -3,13 +3,12 @@
 use std::cell::OnceCell;
 use std::cell::RefCell;
 
-use leptos::leptos_dom::helpers::WindowListenerHandle;
-use leptos::leptos_dom::helpers::window_event_listener_untyped;
 use openbudget_serverpod_client::TransactionStatus;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 
 use super::table::Ledger;
+use crate::navigation::WindowListener;
 
 struct Contact {
 	row: String,
@@ -23,7 +22,7 @@ thread_local! {
 	static REGISTER: RefCell<Option<Ledger>> = const { RefCell::new(None) };
 	static CONTACT: RefCell<Option<Contact>> = const { RefCell::new(None) };
 	static CONSUMED: RefCell<Option<i32>> = const { RefCell::new(None) };
-	static LISTENERS: OnceCell<[WindowListenerHandle; 4]> = const { OnceCell::new() };
+	static LISTENERS: OnceCell<[WindowListener; 4]> = const { OnceCell::new() };
 	static CLICK: OnceCell<Closure<dyn FnMut(web_sys::Event)>> = const { OnceCell::new() };
 }
 
@@ -45,10 +44,10 @@ pub(super) fn install(ledger: &Ledger) {
 	LISTENERS.with(|listeners| {
 		listeners.get_or_init(|| {
 			[
-				window_event_listener_untyped("pointerdown", begin),
-				window_event_listener_untyped("pointermove", moved),
-				window_event_listener_untyped("pointerup", end),
-				window_event_listener_untyped("pointercancel", |_| {
+				WindowListener::new("pointerdown", begin),
+				WindowListener::new("pointermove", moved),
+				WindowListener::new("pointerup", end),
+				WindowListener::new("pointercancel", |_| {
 					CONTACT.take();
 				}),
 			]

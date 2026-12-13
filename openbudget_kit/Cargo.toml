@@ -8,6 +8,7 @@ publish = false
 resolver = "2"
 members = [
   "android",
+  "crates/agent-views",
   "crates/gemma",
   "crates/intake",
   "crates/messages",
@@ -27,18 +28,46 @@ members = [
 ]
 default-members = ["."]
 
+[workspace.dependencies]
+leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_agent_ui = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d" }
+leptoskit_bridge = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_bridge_ffi = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_build = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_config = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_email = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_l10n = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_l10n_codegen = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_mcp = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_plugin_document_picker = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_plugin_http = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_plugin_linking = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_plugin_secure_store = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_plugin_store = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_plugin_web_browser = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_reactive = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_skribble = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_testing = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+leptoskit_web = { git = "https://github.com/leptoskit/leptoskit", rev = "58683b1ec748c7e2000d1a3799877ed5deea062d", default-features = false }
+
 [features]
 default = ["ssr"]
 ssr = ["openbudget_kit_app/web", "openbudget_kit_app/ssr", "leptoskit/ssr", "leptoskit_router/ssr"]
 
 [dependencies]
-leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", default-features = false, features = ["server", "rpc-ssr"] }
-leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", default-features = false }
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
+leptoskit = { workspace = true, features = ["server", "rpc-ssr"] }
+leptoskit_router = { workspace = true }
+leptoskit_web = { workspace = true, features = ["ssr", "axum"] }
 openbudget_kit_app = { path = "openbudget_kit_app", default-features = false }
 openbudget_kit_backend = { path = "openbudget_kit_backend" }
 # LeptosKit's own copy, with the compression its server leaves out: the
-# server-rendered pages are the only responses not compressed at build time.
-tower-http = { version = "0.6", default-features = false, features = ["compression-br", "compression-gzip"] }
+# server-rendered pages are the only responses not compressed at build time,
+# plus static file serving and Cache-Control response headers.
+tower-http = { version = "0.6", default-features = false, features = ["compression-br", "compression-gzip", "fs", "set-header"] }
+uuid = { version = "1", features = ["v4"] }
 
 [profile.release]
 lto = "thin"

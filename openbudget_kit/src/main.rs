@@ -2,19 +2,95 @@
 //! crates.
 //!
 //! Everything the server is built from comes through `leptoskit::server`:
-//! `axum`, `tokio`, and `leptos_axum` are re-exported there, so this package
-//! depends on `leptoskit` alone, apart from `tower-http`'s compression.
+//! `axum`, `tokio`, `tower`, `tower_http`, and the SSR helpers are re-exported
+//! there, so this package depends on `leptoskit` alone apart from `tower-http`'s
+//! response compression and the CSP nonce crates (`base64`, `uuid`).
 
+use std::net::SocketAddr;
+
+use base64::Engine as _;
 use leptoskit::server::GracefulShutdown;
 use leptoskit::server::Readiness;
 use leptoskit::server::axum::Router;
-use leptoskit::server::leptos_axum::LeptosRoutes;
+use leptoskit::server::axum::body::Body;
+use leptoskit::server::axum::http::HeaderValue;
+use leptoskit::server::axum::http::Request;
+use leptoskit::server::axum::http::header;
+use leptoskit::server::axum::routing::get;
+use leptoskit::server::normalize_axum_path;
+use leptoskit::server::render_app_async_with_parts;
 use leptoskit::server::tokio;
+use leptoskit::server::tower::Layer as _;
+use leptoskit::server::tower_http::services::ServeFile;
+use leptoskit::server::tower_http::set_header::SetResponseHeaderLayer;
+use leptoskit::web::ShellOptions;
+use leptoskit::web::SsrOptions;
+use openbudget_kit_app::CspNonce;
 use openbudget_kit_app::routes;
 use openbudget_kit_app::shell;
 use openbudget_kit_backend::DOCUMENT_WORKER_ARGUMENT;
 use openbudget_kit_backend::InvoiceMail;
 use openbudget_kit_backend::Reader;
+
+#[derive(Clone, Debug)]
+struct SiteConfig {
+	site_root: String,
+	site_pkg_dir: String,
+	site_addr: SocketAddr,
+	output_name: String,
+}
+
+impl Default for SiteConfig {
+	fn default() -> Self {
+		Self {
+			site_root: "dist".to_owned(),
+			site_pkg_dir: "pkg".to_owned(),
+			site_addr: SocketAddr::from(([127, 0, 0, 1], 3000)),
+			output_name: "openbudget_kit_app".to_owned(),
+		}
+	}
+}
+
+impl SiteConfig {
+	fn from_env() -> Result<Self, std::net::AddrParseError> {
+		let defaults = Self::default();
+		Ok(Self {
+			site_root: env_or("LEPTOSKIT_SITE_ROOT", "LEPTOS_SITE_ROOT", &defaults.site_root),
+			site_pkg_dir: env_or(
+				"LEPTOSKIT_SITE_PKG_DIR",
+				"LEPTOS_SITE_PKG_DIR",
+				&defaults.site_pkg_dir,
+			),
+			site_addr: env_or("LEPTOSKIT_SITE_ADDR", "LEPTOS_SITE_ADDR", "127.0.0.1:3000")
+				.parse()?,
+			output_name: env_or(
+				"LEPTOSKIT_OUTPUT_NAME",
+				"LEPTOS_OUTPUT_NAME",
+				&defaults.output_name,
+			),
+		})
+	}
+
+	fn shell_options(&self) -> ShellOptions {
+		ShellOptions::new(&self.output_name).site_pkg_dir(&self.site_pkg_dir)
+	}
+}
+
+fn env_or(primary: &str, legacy: &str, default: &str) -> String {
+	std::env::var(primary)
+		.ok()
+		.filter(|value| !value.is_empty())
+		.or_else(|| std::env::var(legacy).ok().filter(|value| !value.is_empty()))
+		.unwrap_or_else(|| default.to_owned())
+}
+
+fn csp_nonce() -> String {
+	base64::engine::general_purpose::STANDARD.encode(uuid::Uuid::new_v4().as_bytes())
+}
+
+fn cache_control(value: &'static str) -> SetResponseHeaderLayer<HeaderValue> {
+	SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static(value))
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
 	if std::env::args_os().nth(1).as_deref() == Some(DOCUMENT_WORKER_ARGUMENT.as_ref()) {
@@ -26,14 +102,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[tokio::main]
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	let reader = Reader::from_env()?;
-	let mut options = leptoskit::leptos::config::get_configuration(None)?.leptos_options;
-	options.output_name = "openbudget_kit_app".into();
-
-	if std::env::var_os("LEPTOS_SITE_ROOT").is_none() {
-		options.site_root = "dist".into();
-	}
-
-	let address = options.site_addr;
+	let config = SiteConfig::from_env()?;
+	let address = config.site_addr;
 	// `/readyz` answers 200 once every check passes, so a load balancer only
 	// sends traffic to an instance that can serve it. Add a check with
 	// `readiness.check("name")` for work that has to finish first.
@@ -44,7 +114,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	// Privacy mode's sealed requests reach Serverpod through the app's own
 	// address; see `openbudget_kit_backend::PrivateAiRelay`.
 	let private_ai = openbudget_kit_backend::PrivateAiRelay::from_env()?;
-	let mut backend = reader
+	let mut backend: Router = reader
 		.router()
 		.merge(mcp.router())
 		.merge(private_ai.router());
@@ -53,7 +123,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	if let Some(mail) = InvoiceMail::from_env()? {
 		backend = backend.merge(mail.router());
 	}
-	let app = app_router(options, &readiness, backend);
+	let app = app_router(&config, &readiness, backend);
 	let listener = tokio::net::TcpListener::bind(address).await?;
 
 	println!("listening on http://{address}");
@@ -66,40 +136,71 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	Ok(())
 }
 
-fn app_router(
-	options: leptoskit::leptos::config::LeptosOptions,
-	readiness: &Readiness,
-	backend: Router<leptoskit::leptos::config::LeptosOptions>,
-) -> leptoskit::server::axum::Router {
-	let package_dir = format!("{}/{}", options.site_root, options.site_pkg_dir);
-	let assets_dir = format!("{}/assets", options.site_root);
+fn app_router(config: &SiteConfig, readiness: &Readiness, backend: Router) -> Router {
+	let package_dir = format!("{}/{}", config.site_root, config.site_pkg_dir);
+	let assets_dir = format!("{}/assets", config.site_root);
 	// The web typefaces' WOFF2 slices, which `public/` puts in the site root.
-	let fonts_dir = format!("{}/fonts", options.site_root);
-	let routes = leptoskit_router::ssr::route_listings(
-		routes::axum_route_list()
-			.into_iter()
-			.map(axum_route_pattern),
+	let fonts_dir = format!("{}/fonts", config.site_root);
+	let tinfoil_bridge = SetResponseHeaderLayer::if_not_present(
+		header::VARY,
+		HeaderValue::from_static("accept-encoding"),
+	)
+	.layer(
+		cache_control("public, max-age=31536000, immutable").layer(
+			ServeFile::new(format!(
+				"{}/private-ai/tinfoil-bridge-1.4.0.js",
+				config.site_root
+			))
+			.precompressed_br()
+			.precompressed_gzip(),
+		),
 	);
-	let app_options = options.clone();
+	let shell_options = config.shell_options();
+
 	// The built files are served with their precompressed brotli and gzip
 	// copies when the browser accepts them.
-	backend
+	let mut app = backend
 		.nest_service(
 			"/fonts",
-			leptoskit::server::static_files(fonts_dir.as_ref()),
+			leptoskit::server::static_files(fonts_dir.as_ref())
+				.layer(cache_control("public, max-age=31536000, immutable")),
 		)
 		.nest_service(
 			"/pkg",
-			leptoskit::server::static_files(package_dir.as_ref()),
+			leptoskit::server::static_files(package_dir.as_ref())
+				.layer(cache_control("public, max-age=300, must-revalidate")),
 		)
 		.nest_service(
 			"/assets",
-			leptoskit::server::static_files(assets_dir.as_ref()),
+			leptoskit::server::static_files(assets_dir.as_ref())
+				.layer(cache_control("public, max-age=300, must-revalidate")),
 		)
-		.leptos_routes(&options, routes, move || shell(app_options.clone()))
-		.with_state(options)
-		.merge(readiness.routes())
-		.layer(compress_pages())
+		.route_service("/private-ai/tinfoil-bridge-1.4.0.js", tinfoil_bridge);
+
+	for pattern in routes::axum_route_list() {
+		let axum_path = axum_route_pattern(pattern);
+		let shell_options = shell_options.clone();
+		app = app.route(
+			&axum_path,
+			get(move |request: Request<Body>| {
+				let shell_options = shell_options.clone();
+				async move {
+					let (parts, _) = request.into_parts();
+					let nonce = csp_nonce();
+					let ssr = SsrOptions::new(shell_options.csp_nonce(nonce.clone()));
+					render_app_async_with_parts(
+						ssr,
+						parts,
+						move || leptoskit::reactive::provide_context(CspNonce(nonce)),
+						shell,
+					)
+					.await
+				}
+			}),
+		);
+	}
+
+	app.merge(readiness.routes()).layer(compress_pages())
 }
 
 /// Compresses the server-rendered pages. Built files already carry their
@@ -124,18 +225,10 @@ fn compress_pages() -> tower_http::compression::CompressionLayer<
 		.compress_when(DefaultPredicate::new().and(page))
 }
 
-// The pinned router emits `:name` segments, while Axum 0.8 accepts `{name}`.
-// Wildcard segments already use Axum's brace syntax and must remain intact.
+// The router emits `:name` segments, while Axum 0.8 accepts `{name}`.
+// Wildcard segments already use Axum's brace syntax and stay intact.
 fn axum_route_pattern(path: String) -> String {
-	path.split('/')
-		.map(|segment| {
-			match segment.strip_prefix(':') {
-				Some(name) if !name.is_empty() => format!("{{{name}}}"),
-				_ => segment.to_owned(),
-			}
-		})
-		.collect::<Vec<_>>()
-		.join("/")
+	normalize_axum_path(&path)
 }
 
 #[cfg(test)]
@@ -175,15 +268,13 @@ mod tests {
 		use tokio::io::AsyncReadExt;
 		use tokio::io::AsyncWriteExt;
 
-		let options = leptoskit::leptos::config::get_configuration(None)
-			.unwrap()
-			.leptos_options;
+		let config = SiteConfig::default();
 		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let address = listener.local_addr().unwrap();
 		let server = tokio::spawn(
 			leptoskit::server::axum::serve(
 				listener,
-				app_router(options, &Readiness::new(), Router::new()),
+				app_router(&config, &Readiness::new(), Router::new()),
 			)
 			.into_future(),
 		);
@@ -212,15 +303,13 @@ mod tests {
 		use tokio::io::AsyncReadExt;
 		use tokio::io::AsyncWriteExt;
 
-		let options = leptoskit::leptos::config::get_configuration(None)
-			.unwrap()
-			.leptos_options;
+		let config = SiteConfig::default();
 		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let address = listener.local_addr().unwrap();
 		let server = tokio::spawn(
 			leptoskit::server::axum::serve(
 				listener,
-				app_router(options, &Readiness::new(), Router::new()),
+				app_router(&config, &Readiness::new(), Router::new()),
 			)
 			.into_future(),
 		);
